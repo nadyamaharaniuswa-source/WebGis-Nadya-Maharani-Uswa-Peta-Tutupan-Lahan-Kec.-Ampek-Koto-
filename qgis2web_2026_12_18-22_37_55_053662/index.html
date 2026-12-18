@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="./custom_code/custom.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title>Peta Penggunaan Lahan Ampek Koto</title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="data/tutupan_lahan_FIX2_1.js"></script>
+        <script>
+        var highlightLayer;
+        function highlightFeature(e) {
+            highlightLayer = e.target;
+
+            if (e.target.feature.geometry.type === 'LineString' || e.target.feature.geometry.type === 'MultiLineString') {
+              highlightLayer.setStyle({
+                color: 'rgba(255, 255, 0, 1.00)',
+              });
+            } else {
+              highlightLayer.setStyle({
+                fillColor: 'rgba(255, 255, 0, 1.00)',
+                fillOpacity: 1
+              });
+            }
+            highlightLayer.openPopup();
+        }
+        var map = L.map('map', {
+            zoomControl:false, maxZoom:28, minZoom:1
+        }).fitBounds([[-0.38741817941188345,100.2055335554389],[-0.24698264919422988,100.44932746134663]]);
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/qgis2web/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    var img = popup._contentNode.querySelector('td img');
+                    if (img) {
+                        // If already loaded (cache), update immediately
+                        if (img.complete && img.naturalHeight > 0) {
+                            popup.update();
+                        } else {
+                            img.addEventListener('load', function() {
+                                popup.update();
+                            });
+                            img.addEventListener('error', function() {
+                                popup.update();
+                            });
+                        }
+                    }
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var title = new L.Control({'position':'topleft'});
+        title.onAdd = function (map) {
+            this._div = L.DomUtil.create('div', 'info');
+            this.update();
+            return this._div;
+        };
+        title.update = function () {
+            this._div.innerHTML = '<h2>Peta Penggunaan Lahan Ampek Koto</h2>';
+        };
+        title.addTo(map);
+        var abstract = new L.Control({'position':'bottomright'});
+        abstract.onAdd = function (map) {
+            this._div = L.DomUtil.create('div',
+            'leaflet-control abstract');
+            this._div.id = 'abstract'
+                this._div.setAttribute("onmouseenter", "abstract.show()");
+                this._div.setAttribute("onmouseleave", "abstract.hide()");
+                this.hide();
+                return this._div;
+            };
+            abstract.hide = function () {
+                this._div.classList.remove("abstractUncollapsed");
+                this._div.classList.add("abstract");
+                this._div.innerHTML = 'i'
+            }
+            abstract.show = function () {
+                this._div.classList.remove("abstract");
+                this._div.classList.add("abstractUncollapsed");
+                this._div.innerHTML = 'Peta ini menyajikan informasi penggunaan lahan di Kecamatan Ampek Koto, Kabupaten Agam, Provinsi Sumatera Barat, yang menggambarkan persebaran berbagai jenis tutupan lahan, meliputi sawah, hutan, semak belukar, permukiman, sungai, empang, kebun, ladang, dan lahan kosong. Pemetaan ini dilakukan menggunakan Sistem Informasi Geografis (SIG) dengan memanfaatkan perangkat lunak QGIS untuk mengolah dan menyajikan data spasial secara informatif. Peta ini diharapkan dapat memberikan gambaran mengenai kondisi dan pemanfaatan lahan di wilayah kajian serta menjadi sumber informasi dalam mendukung pengelolaan lingkungan dan perencanaan tata guna lahan secara berkelanjutan.';
+        };
+        abstract.addTo(map);
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+        }
+        map.createPane('pane_ESRITopo_0');
+        map.getPane('pane_ESRITopo_0').style.zIndex = 400;
+        var layer_ESRITopo_0 = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+            pane: 'pane_ESRITopo_0',
+            opacity: 1.0,
+            attribution: '',
+            minZoom: 1,
+            maxZoom: 28,
+            minNativeZoom: 0,
+            maxNativeZoom: 20
+        });
+        layer_ESRITopo_0;
+        map.addLayer(layer_ESRITopo_0);
+        function pop_tutupan_lahan_FIX2_1(feature, layer) {
+            layer.on({
+                mouseout: function(e) {
+                    for (var i in e.target._eventParents) {
+                        if (typeof e.target._eventParents[i].resetStyle === 'function') {
+                            e.target._eventParents[i].resetStyle(e.target);
+                        }
+                    }
+                    if (typeof layer.closePopup == 'function') {
+                        layer.closePopup();
+                    } else {
+                        layer.eachLayer(function(feature){
+                            feature.closePopup()
+                        });
+                    }
+                },
+                mouseover: highlightFeature,
+            });
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['fid'] !== null ? autolinker.link(String(feature.properties['fid']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['id'] !== null ? autolinker.link(String(feature.properties['id']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">jenis tutu</th>\
+                        <td>' + (feature.properties['jenis tutu'] !== null ? autolinker.link(String(feature.properties['jenis tutu']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">nilai CP</th>\
+                        <td>' + (feature.properties['nilai CP'] !== null ? autolinker.link(String(feature.properties['nilai CP']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['tutupan_fi'] !== null ? autolinker.link(String(feature.properties['tutupan_fi']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_tutupan_lahan_FIX2_1_0(feature) {
+            switch(String(feature.properties['jenis tutu'])) {
+                case 'empang':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(177,150,1,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'hutan':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(27,130,22,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'kebun':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(178,248,79,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'ladang':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(187,187,187,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'lahan kosong':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(249,222,188,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'padang rumput':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(247,247,247,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'pemukiman':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(219,217,232,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'sawah':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(243,242,16,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'semak belukar':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(114,145,48,0.282)',
+                interactive: true,
+            }
+                    break;
+                case 'sungai':
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(39,178,251,0.282)',
+                interactive: true,
+            }
+                    break;
+                default:
+                    return {
+                pane: 'pane_tutupan_lahan_FIX2_1',
+                opacity: 1,
+                color: 'rgba(35,35,35,0.282)',
+                dashArray: '5.0,1.0,2.0,1.0,2.0,1.0',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1.0, 
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(94,60,153,0.282)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_tutupan_lahan_FIX2_1');
+        map.getPane('pane_tutupan_lahan_FIX2_1').style.zIndex = 401;
+        map.getPane('pane_tutupan_lahan_FIX2_1').style['mix-blend-mode'] = 'multiply';
+        var layer_tutupan_lahan_FIX2_1 = new L.geoJson(json_tutupan_lahan_FIX2_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_tutupan_lahan_FIX2_1',
+            layerName: 'layer_tutupan_lahan_FIX2_1',
+            pane: 'pane_tutupan_lahan_FIX2_1',
+            onEachFeature: pop_tutupan_lahan_FIX2_1,
+            style: style_tutupan_lahan_FIX2_1_0,
+        });
+        bounds_group.addLayer(layer_tutupan_lahan_FIX2_1);
+        map.addLayer(layer_tutupan_lahan_FIX2_1);
+        var overlaysTree = [
+            {label: 'tutupan_lahan_FIX2<br /><table><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_empang0.png" /></td><td>empang</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_hutan1.png" /></td><td>hutan</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_kebun2.png" /></td><td>kebun</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_ladang3.png" /></td><td>ladang</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_lahankosong4.png" /></td><td>lahan kosong</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_padangrumput5.png" /></td><td>padang rumput</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_pemukiman6.png" /></td><td>pemukiman</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_sawah7.png" /></td><td>sawah</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_semakbelukar8.png" /></td><td>semak belukar</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_sungai9.png" /></td><td>sungai</td></tr><tr><td style="text-align: center;"><img src="legend/tutupan_lahan_FIX2_1_10.png" /></td><td></td></tr></table>', layer: layer_tutupan_lahan_FIX2_1},
+            {label: "ESRI Topo", layer: layer_ESRITopo_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        </script>        
+        <script src="./custom_code/custom.js"></script>
+    </body>
+</html>
